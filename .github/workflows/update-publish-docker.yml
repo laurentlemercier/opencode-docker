@@ -197,6 +197,15 @@ jobs:
           username: ${{ env.DOCKER_REGISTRY == 'ghcr' && github.actor || secrets.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKER_REGISTRY == 'ghcr' && secrets.GITHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
 
+      - name: Debug target image
+          run: |
+            echo "Registry: ${{ env.DOCKER_REGISTRY }}"
+            echo "Image name: '${{ needs.check.outputs.image_name }}'"
+            if [ -z "${{ needs.check.outputs.image_name }}" ]; then
+              echo "ERREUR : image_name est vide !" >&2
+              exit 1
+            fi
+
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v7
