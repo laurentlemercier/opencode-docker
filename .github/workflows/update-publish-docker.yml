@@ -68,7 +68,7 @@ jobs:
               ;;
             ghcr|ghcr.io)
               REGISTRY_URL="ghcr.io"
-              OWNER_LC="$(printf '\%s' "$GH_OWNER_LOWER" | tr '[:upper:]' '[:lower:]')"
+              OWNER_LC="$(printf '%s' "$GH_OWNER_LOWER" | tr '[:upper:]' '[:lower:]')"
               DEFAULT_GHCR_REPO="ghcr.io/${OWNER_LC}/opencode"
               if [ -n "$REPO_OVERRIDE" ]; then
                 case "$REPO_OVERRIDE" in
@@ -285,4 +285,7 @@ jobs:
 
       - name: Inspect image
         env:
-          IMAGE_NAME: ${{ needs.check.outputs.image_
+          IMAGE_NAME: ${{ needs.check.outputs.image_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          docker buildx imagetools inspect "${IMAGE_NAME}:${VERSION}"
