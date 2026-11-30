@@ -2,9 +2,7 @@ name: Update Docker Image (2.x)
 
 on:
   push:
-    branches:
-      - dockerhub
-      - main
+    branches: [ main, dockerhub ]
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
@@ -47,7 +45,7 @@ jobs:
       login_token: ${{ steps.resolve.outputs.login_token }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Resolve target registry and image name
         id: resolve
@@ -70,7 +68,7 @@ jobs:
               ;;
             ghcr|ghcr.io)
               REGISTRY_URL="ghcr.io"
-              OWNER_LC="$(printf '%s' "$GH_OWNER_LOWER" | tr '[:upper:]' '[:lower:]')"
+              OWNER_LC="$(printf '\%s' "$GH_OWNER_LOWER" | tr '[:upper:]' '[:lower:]')"
               DEFAULT_GHCR_REPO="ghcr.io/${OWNER_LC}/opencode"
               if [ -n "$REPO_OVERRIDE" ]; then
                 case "$REPO_OVERRIDE" in
@@ -95,7 +93,6 @@ jobs:
             echo "login_user=$LOGIN_USER"
           } >> "$GITHUB_OUTPUT"
 
-          # Masque le token dans les logs
           echo "::add-mask::$LOGIN_TOKEN"
           {
             echo "login_token<<EOF"
@@ -105,7 +102,7 @@ jobs:
 
       - name: Get latest 2.x release
         id: release
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const releases = await github.paginate(github.rest.repos.listReleases, {
@@ -144,7 +141,7 @@ jobs:
             core.setOutput('version', latest2x);
 
       - name: Login to registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ steps.resolve.outputs.registry_url }}
           username: ${{ steps.resolve.outputs.login_user }}
@@ -202,11 +199,11 @@ jobs:
           echo "platform_pair=${platform//\//-}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Docker meta
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ needs.check.outputs.image_name }}
           tags: |
@@ -215,10 +212,10 @@ jobs:
             type=raw,value=latest
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ needs.check.outputs.registry_url }}
           username: ${{ needs.check.outputs.login_user }}
@@ -226,7 +223,7 @@ jobs:
 
       - name: Build and push by digest
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: ${{ matrix.platform }}
@@ -242,7 +239,7 @@ jobs:
           touch "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: digests-${{ steps.prepare.outputs.platform_pair }}
           path: /tmp/digests/*
@@ -258,17 +255,17 @@ jobs:
       packages: write
     steps:
       - name: Download digests
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           path: /tmp/digests
           pattern: digests-*
           merge-multiple: true
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ needs.check.outputs.registry_url }}
           username: ${{ needs.check.outputs.login_user }}
@@ -288,7 +285,4 @@ jobs:
 
       - name: Inspect image
         env:
-          IMAGE_NAME: ${{ needs.check.outputs.image_name }}
-          VERSION: ${{ needs.check.outputs.version }}
-        run: |
-          docker buildx imagetools inspect "${IMAGE_NAME}:${VERSION}"
+          IMAGE_NAME: ${{ needs.check.outputs.image_
