@@ -39,7 +39,6 @@ jobs:
     outputs:
       needs_update: ${{ steps.compare.outputs.needs_update }}
       version: ${{ steps.release.outputs.version }}
-      image_name: ${{ steps.resolve.outputs.image_name }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
