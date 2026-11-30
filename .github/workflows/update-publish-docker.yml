@@ -206,6 +206,7 @@ jobs:
           build-args: |
             OPENCODE_VERSION=${{ needs.check.outputs.version }}
           labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
           outputs: type=image,name=${{ needs.check.outputs.image_name }},push-by-digest=true,name-canonical=true,push=true
 
       - name: Export digest
