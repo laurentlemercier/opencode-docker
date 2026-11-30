@@ -39,35 +39,24 @@ jobs:
     outputs:
       needs_update: ${{ steps.compare.outputs.needs_update }}
       version: ${{ steps.release.outputs.version }}
-      registry_url: ${{ steps.resolve.outputs.registry_url }}
       image_name: ${{ steps.resolve.outputs.image_name }}
-      login_user: ${{ steps.resolve.outputs.login_user }}
-      login_token: ${{ steps.resolve.outputs.login_token }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Resolve target registry and image name
+      - name: Resolve target image name
         id: resolve
         env:
           TARGET_CHOICE: ${{ env.DOCKER_REGISTRY }}
           REPO_OVERRIDE: ${{ env.IMAGE_REPO_OVERRIDE }}
           DEFAULT_DH_REPO: ${{ env.DOCKERHUB_REPO }}
-          GH_ACTOR: ${{ github.actor }}
           GH_OWNER_LOWER: ${{ github.repository_owner }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
-          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           case "$TARGET_CHOICE" in
             dockerhub|docker.io)
-              REGISTRY_URL="docker.io"
               IMAGE_NAME="${REPO_OVERRIDE:-$DEFAULT_DH_REPO}"
-              LOGIN_USER="$DH_USER"
-              LOGIN_TOKEN="$DH_TOKEN"
               ;;
             ghcr|ghcr.io)
-              REGISTRY_URL="ghcr.io"
               OWNER_LC="$(printf '%s' "$GH_OWNER_LOWER" | tr '[:upper:]' '[:lower:]')"
               DEFAULT_GHCR_REPO="ghcr.io/${OWNER_LC}/opencode"
               if [ -n "$REPO_OVERRIDE" ]; then
@@ -78,8 +67,6 @@ jobs:
               else
                 IMAGE_NAME="$DEFAULT_GHCR_REPO"
               fi
-              LOGIN_USER="$GH_ACTOR"
-              LOGIN_TOKEN="$GH_TOKEN"
               ;;
             *)
               echo "Registre non supporté : $TARGET_CHOICE (attendu: dockerhub ou ghcr)" >&2
@@ -87,18 +74,7 @@ jobs:
               ;;
           esac
 
-          {
-            echo "registry_url=$REGISTRY_URL"
-            echo "image_name=$IMAGE_NAME"
-            echo "login_user=$LOGIN_USER"
-          } >> "$GITHUB_OUTPUT"
-
-          echo "::add-mask::$LOGIN_TOKEN"
-          {
-            echo "login_token<<EOF"
-            echo "$LOGIN_TOKEN"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          echo "image_name=$IMAGE_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Get latest 2.x release
         id: release
@@ -143,9 +119,9 @@ jobs:
       - name: Login to registry
         uses: docker/login-action@v4
         with:
-          registry: ${{ steps.resolve.outputs.registry_url }}
-          username: ${{ steps.resolve.outputs.login_user }}
-          password: ${{ steps.resolve.outputs.login_token }}
+          registry: ${{ env.DOCKER_REGISTRY == 'ghcr' && 'ghcr.io' || 'docker.io' }}
+          username: ${{ env.DOCKER_REGISTRY == 'ghcr' && github.actor || secrets.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKER_REGISTRY == 'ghcr' && secrets.GITHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
 
       - name: Get current published image version
         id: current
@@ -217,9 +193,9 @@ jobs:
       - name: Login to registry
         uses: docker/login-action@v4
         with:
-          registry: ${{ needs.check.outputs.registry_url }}
-          username: ${{ needs.check.outputs.login_user }}
-          password: ${{ needs.check.outputs.login_token }}
+          registry: ${{ env.DOCKER_REGISTRY == 'ghcr' && 'ghcr.io' || 'docker.io' }}
+          username: ${{ env.DOCKER_REGISTRY == 'ghcr' && github.actor || secrets.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKER_REGISTRY == 'ghcr' && secrets.GITHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push by digest
         id: build
@@ -267,9 +243,9 @@ jobs:
       - name: Login to registry
         uses: docker/login-action@v4
         with:
-          registry: ${{ needs.check.outputs.registry_url }}
-          username: ${{ needs.check.outputs.login_user }}
-          password: ${{ needs.check.outputs.login_token }}
+          registry: ${{ env.DOCKER_REGISTRY == 'ghcr' && 'ghcr.io' || 'docker.io' }}
+          username: ${{ env.DOCKER_REGISTRY == 'ghcr' && github.actor || secrets.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKER_REGISTRY == 'ghcr' && secrets.GITHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
 
       - name: Create manifest list and push
         working-directory: /tmp/digests
