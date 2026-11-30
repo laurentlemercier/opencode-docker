@@ -2,27 +2,102 @@ name: Update Docker Image (2.x)
 
 on:
   schedule:
-    - cron: '0 */4 * * *'  # Toutes les 4 heures
-  workflow_dispatch:       # Déclenchement manuel
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      registry:
+        description: 'Registre cible : dockerhub ou ghcr'
+        required: false
+        default: 'dockerhub'
+        type: choice
+        options:
+          - dockerhub
+          - ghcr
+      image_repo:
+        description: 'Nom du dépôt (ex: laurentlemercier/opencode ou ghcr.io/laurentlemercier/opencode)'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
-  group: update-docker-image-2x
+  group: update-docker-image-2x-${{ inputs.registry || vars.DOCKER_REGISTRY || 'dockerhub' }}
   cancel-in-progress: false
 
 env:
-  DOCKERHUB_REPO: laurentlemercier/opencode
+  DOCKER_REGISTRY: ${{ inputs.registry || vars.DOCKER_REGISTRY || 'dockerhub' }}
+  IMAGE_REPO_OVERRIDE: ${{ inputs.image_repo || vars.IMAGE_REPO || '' }}
+  DOCKERHUB_REPO: ${{ vars.DOCKERHUB_REPO || 'laurentlemercier/opencode' }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: read
     outputs:
       needs_update: ${{ steps.compare.outputs.needs_update }}
       version: ${{ steps.release.outputs.version }}
+      registry_url: ${{ steps.resolve.outputs.registry_url }}
+      image_name: ${{ steps.resolve.outputs.image_name }}
+      login_user: ${{ steps.resolve.outputs.login_user }}
+      login_token: ${{ steps.resolve.outputs.login_token }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+
+      - name: Resolve target registry and image name
+        id: resolve
+        env:
+          TARGET_CHOICE: ${{ env.DOCKER_REGISTRY }}
+          REPO_OVERRIDE: ${{ env.IMAGE_REPO_OVERRIDE }}
+          DEFAULT_DH_REPO: ${{ env.DOCKERHUB_REPO }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_OWNER_LOWER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          case "$TARGET_CHOICE" in
+            dockerhub|docker.io)
+              REGISTRY_URL="docker.io"
+              IMAGE_NAME="${REPO_OVERRIDE:-$DEFAULT_DH_REPO}"
+              LOGIN_USER="$DH_USER"
+              LOGIN_TOKEN="$DH_TOKEN"
+              ;;
+            ghcr|ghcr.io)
+              REGISTRY_URL="ghcr.io"
+              OWNER_LC="$(printf '%s' "$GH_OWNER_LOWER" | tr '[:upper:]' '[:lower:]')"
+              DEFAULT_GHCR_REPO="ghcr.io/${OWNER_LC}/opencode"
+              if [ -n "$REPO_OVERRIDE" ]; then
+                case "$REPO_OVERRIDE" in
+                  ghcr.io/*) IMAGE_NAME="$REPO_OVERRIDE" ;;
+                  *) IMAGE_NAME="ghcr.io/$REPO_OVERRIDE" ;;
+                esac
+              else
+                IMAGE_NAME="$DEFAULT_GHCR_REPO"
+              fi
+              LOGIN_USER="$GH_ACTOR"
+              LOGIN_TOKEN="$GH_TOKEN"
+              ;;
+            *)
+              echo "Registre non supporté : $TARGET_CHOICE (attendu: dockerhub ou ghcr)" >&2
+              exit 1
+              ;;
+          esac
+
+          {
+            echo "registry_url=$REGISTRY_URL"
+            echo "image_name=$IMAGE_NAME"
+            echo "login_user=$LOGIN_USER"
+          } >> "$GITHUB_OUTPUT"
+
+          # Masque le token dans les logs
+          echo "::add-mask::$LOGIN_TOKEN"
+          {
+            echo "login_token<<EOF"
+            echo "$LOGIN_TOKEN"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Get latest 2.x release
         id: release
@@ -48,7 +123,6 @@ jobs:
               return;
             }
 
-            // Tri sémantique simple (major.minor.patch)
             const parseSemver = (v) => v.split('-')[0].split('.').map(Number);
             twoXReleases.sort((a, b) => {
               const pa = parseSemver(a.clean);
@@ -65,17 +139,20 @@ jobs:
             core.info(`Dernière release 2.x détectée : ${latest2x}`);
             core.setOutput('version', latest2x);
 
-      - name: Login to Docker Hub
+      - name: Login to registry
         uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ${{ steps.resolve.outputs.registry_url }}
+          username: ${{ steps.resolve.outputs.login_user }}
+          password: ${{ steps.resolve.outputs.login_token }}
 
       - name: Get current published image version
         id: current
+        env:
+          IMAGE_NAME: ${{ steps.resolve.outputs.image_name }}
         run: |
           read_image_version() {
-            docker run --rm "${DOCKERHUB_REPO}:$1" opencode --version 2>/dev/null \
+            docker run --rm "$IMAGE_NAME:$1" opencode --version 2>/dev/null \
               | sed -n 's/^opencode v//; s/^v//; /^[0-9]\+\.[0-9]\+\.[0-9]\+$/p' \
               | tail -1
           }
@@ -112,6 +189,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: write
     steps:
       - name: Prepare
         id: prepare
@@ -126,7 +204,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.DOCKERHUB_REPO }}
+          images: ${{ needs.check.outputs.image_name }}
           tags: |
             type=raw,value=${{ needs.check.outputs.version }}
             type=raw,value=2
@@ -135,11 +213,12 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Login to Docker Hub
+      - name: Login to registry
         uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ${{ needs.check.outputs.registry_url }}
+          username: ${{ needs.check.outputs.login_user }}
+          password: ${{ needs.check.outputs.login_token }}
 
       - name: Build and push by digest
         id: build
@@ -150,7 +229,7 @@ jobs:
           build-args: |
             OPENCODE_VERSION=${{ needs.check.outputs.version }}
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=image,name=${{ env.DOCKERHUB_REPO }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ needs.check.outputs.image_name }},push-by-digest=true,name-canonical=true,push=true
 
       - name: Export digest
         run: |
@@ -172,6 +251,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: write
     steps:
       - name: Download digests
         uses: actions/download-artifact@v7
@@ -183,21 +263,28 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Login to Docker Hub
+      - name: Login to registry
         uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ${{ needs.check.outputs.registry_url }}
+          username: ${{ needs.check.outputs.login_user }}
+          password: ${{ needs.check.outputs.login_token }}
 
       - name: Create manifest list and push
         working-directory: /tmp/digests
+        env:
+          IMAGE_NAME: ${{ needs.check.outputs.image_name }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           docker buildx imagetools create \
-            -t "${{ env.DOCKERHUB_REPO }}:${{ needs.check.outputs.version }}" \
-            -t "${{ env.DOCKERHUB_REPO }}:2" \
-            -t "${{ env.DOCKERHUB_REPO }}:latest" \
-            $(printf "${{ env.DOCKERHUB_REPO }}@sha256:%s " *)
+            -t "${IMAGE_NAME}:${VERSION}" \
+            -t "${IMAGE_NAME}:2" \
+            -t "${IMAGE_NAME}:latest" \
+            $(printf "${IMAGE_NAME}@sha256:%s " *)
 
       - name: Inspect image
+        env:
+          IMAGE_NAME: ${{ needs.check.outputs.image_name }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
-          docker buildx imagetools inspect "${{ env.DOCKERHUB_REPO }}:${{ needs.check.outputs.version }}"
+          docker buildx imagetools inspect "${IMAGE_NAME}:${VERSION}"
