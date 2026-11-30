@@ -198,17 +198,19 @@ jobs:
           password: ${{ env.DOCKER_REGISTRY == 'ghcr' && secrets.GITHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
 
       - name: Debug target image
-          run: |
-            echo "Registry: ${{ env.DOCKER_REGISTRY }}"
-            echo "Image name: '${{ needs.check.outputs.image_name }}'"
-            if [ -z "${{ needs.check.outputs.image_name }}" ]; then
-              echo "ERREUR : image_name est vide !" >&2
-              exit 1
-            fi
+        run: |
+          echo "Registry: ${{ env.DOCKER_REGISTRY }}"
+          echo "Image name: '${{ needs.check.outputs.image_name }}'"
+          if [ -z "${{ needs.check.outputs.image_name }}" ]; then
+            echo "ERREUR : image_name est vide !" >&2
+            exit 1
+          fi
 
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v7
+        env:
+          TARGET_IMAGE: ${{ needs.check.outputs.image_name || env.DOCKERHUB_REPO || 'laurentlemercier/opencode' }}
         with:
           context: .
           platforms: ${{ matrix.platform }}
