@@ -2,13 +2,13 @@ FROM node:24-bookworm
 
 ARG OPENCODE_VERSION=2.2.4
 
-RUN npm i -g "@opencode/cli@${OPENCODE_VERSION}"  && \
+RUN npm i -g "@opencode/cli@${OPENCODE_VERSION}" && \
    installed_version_raw="$(opencode --version)" && \
-   installed_version="${installed_version_raw#opencode v}" && \
+   installed_version="$(printf '%s\n' "$installed_version_raw" | sed -E 's/^(opencode[[:space:]]+)?v//')" && \
    echo "Installed opencode version: ${installed_version}" && \
    if [ "${OPENCODE_VERSION}" != "latest" ] && [ "${installed_version}" != "${OPENCODE_VERSION}" ]; then \
-   echo "Expected opencode version ${OPENCODE_VERSION}, got ${installed_version}" >&2; \
-   exit 1; \
+     echo "Expected opencode version ${OPENCODE_VERSION}, got ${installed_version}" >&2; \
+     exit 1; \
    fi
 
 RUN userdel -r node && \
