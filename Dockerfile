@@ -1,6 +1,6 @@
 FROM node:24-bookworm
 
-ARG OPENCODE_VERSION=2.2.4
+ARG OPENCODE_VERSION=2.4.3
 
 RUN npm i -g "@opencode/cli@${OPENCODE_VERSION}" && \
    installed_version_raw="$(opencode --version)" && \
@@ -24,5 +24,9 @@ RUN userdel -r node && \
 WORKDIR /workspace
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
+
+USER opencode:opencode
+
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+
 CMD ["opencode", "serve", "--hostname", "0.0.0.0", "--port", "4096"]
